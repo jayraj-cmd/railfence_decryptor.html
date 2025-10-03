@@ -1,0 +1,203 @@
+<!doctype html>
+ <html lang="en">
+ <head>
+ <meta charset="utf-8" />
+ <meta name="viewport" content="width=device-width,initial-scale=1" />
+ <title>Stego Extract + Rail Fence Decrypt</title>
+ <link href="https://fonts.googleapis.com/css2?
+ family=Inter:wght@400;600&display=swap" rel="stylesheet">
+ <style>
+  body {
+    margin: 0;
+    height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: 'Inter', sans-serif;
+    background: linear-gradient(135deg, #9d9d9d, #ACB6E5);
+    color: #222;
+  }
+  .container {
+    background: white;
+    padding: 28px 32px;
+    border-radius: 14px;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.15);
+    max-width: 720px;
+    width: 100%;
+  }
+  h1 {
+    font-size: 1.4rem;
+    font-weight: 600;
+    margin: 0 0 12px;
+    text-align: center;
+    color: #333;
+  }
+  p.hint {
+    font-size: 14px;
+    color: #555;
+    text-align: center;
+    margin-bottom: 22px;
+  }
+  label {
+    display:block;
+    margin-top: 8px;
+    font-weight:600;
+    font-size: 14px;
+    color: #333;
+  }
+  input[type="file"], input[type="number"] {
+    margin-top: 15px;
+    padding: 8px;
+    border-radius: 8px;
+    border: 1px solid #ccc;
+    width: 100%;
+    font-size: 14px;
+  }
+  .row {
+    display:flex; 
+    flex-wrap:wrap;
+    gap:10px;
+    align-items:center;
+    margin-top:16px;
+  }
+  button {
+    padding:10px 18px;
+    border-radius: 8px;
+    border:none;
+    margin-top:10px;
+    margin-bottom:15px;
+    background: #000000;
+    color:white;
+    font-weight:600;
+    cursor:pointer;
+    transition: all 0.2s ease;
+  }
+  textarea {
+    width:100%;
+    min-height:100px;
+    margin-top:10px;
+    margin-bottom:12px;
+    font-family:monospace;
+    font-size:14px;
+    padding:12px;
+    box-sizing:border-box;
+    border-radius:10px;
+    border:1px solid #ddd;
+    background:#fafafa;
+    resize: vertical;
+  }
+ </style>
+ </head>
+ <body>
+  <div class="container">
+    <h1> Stego Extractor + Rail Fence Decryptor</h1> 
+    <p class="hint">Upload an image, extract the hidden cipher (LSB RGB), and 
+decrypt it using Rail Fence.</p>
+    <label>Image File :</label>
+    <input id="fileInput" type="file" accept="image/*">
+    <div class="row">
+      <label>Number of rails:</label>
+      <input id="railsInput" type="number" min="2" value="3" placeholder="Rails">
+      <button id="decryptBtn">Extract & Decrypt</button>
+    </div>
+    <label>Hidden Cipher Text:-</label>
+    <textarea id="cipherOut" readonly placeholder="Cipher"></textarea>
+    <label>Plaintext (After Rail Fence Decryption):-</label>
+    <textarea id="plainOut" readonly placeholder="Plaintext"></textarea>
+  </div>
+ <script>
+ const fileInput = document.getElementById('fileInput');
+ const decryptBtn = document.getElementById('decryptBtn');
+ const cipherOut = document.getElementById('cipherOut');
+ const plainOut = document.getElementById('plainOut');
+ const railsInput = document.getElementById('railsInput');
+ function readImageFile(file) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = (e) => reject(e);
+    const reader = new FileReader();
+    reader.onload = e => img.src = e.target.result;
+    reader.onerror = e => reject(e);
+    reader.readAsDataURL(file);
+  });
+ }
+ function extractBitsFromImageElement(img) {
+  const canvas = document.createElement('canvas');
+  canvas.width = img.naturalWidth || img.width;
+  canvas.height = img.naturalHeight || img.height;
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(img, 0, 0);
+  const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+  let bits = '';
+  for (let i = 0; i < data.length; i += 4) {
+    bits += (data[i] & 1);     // R
+    bits += (data[i+1] & 1);   // G
+    bits += (data[i+2] & 1);   // B
+  }
+  return bits;
+ }
+ function bitsToBytes(bits) {
+  const bytes = [];
+  for (let i = 0; i + 8 <= bits.length; i += 8) {
+    bytes.push(bits.slice(i, i+8));
+  }
+  return bytes;
+ }
+ function extractCipherFromBits(bits) {
+  const bytes = bitsToBytes(bits);
+  const DELIM = '1111111111111110';
+  for (let i = 0; i < bytes.length - 1; i++) {
+    if (bytes[i] + bytes[i+1] === DELIM) {
+      return bytes.slice(0, i).map(b => String.fromCharCode(parseInt(b, 2))).join('');
+    }
+  }
+  return bytes.map(b => String.fromCharCode(parseInt(b, 2))).join('');
+ }
+ function railFenceDecrypt(cipher, rails) {
+  if (rails <= 1) return cipher;
+  const n = cipher.length;
+  const matrix = Array.from({length: rails}, () => Array(n).fill(null));
+  let row = 0, dirDown = true;
+  for (let col = 0; col < n; col++) {
+    matrix[row][col] = '*';
+    if (row === 0) dirDown = true;
+    if (row === rails - 1) dirDown = false;
+    row += dirDown ? 1 : -1;
+  }
+  let idx = 0;
+  for (let r = 0; r < rails; r++) {
+    for (let c = 0; c < n; c++) {
+      if (matrix[r][c] === '*' && idx < n) {
+        matrix[r][c] = cipher[idx++];
+      }
+    }
+  }
+  let plaintext = '';
+  row = 0; dirDown = true;
+  for (let col = 0; col < n; col++) {
+    plaintext += matrix[row][col] || '';
+    if (row === 0) dirDown = true;
+    if (row === rails - 1) dirDown = false;
+    row += dirDown ? 1 : -1;
+  }
+  return plaintext;
+ }
+decryptBtn.onclick = async () => {
+ cipherOut.value = '';
+ plainOut.value = '';
+ const file = fileInput.files[0];
+ if (!file) { alert('Select an image file.'); return; }
+ const rails = parseInt(railsInput.value, 10);
+ if (!rails || rails < 2) { alert('Rails must be >= 2.'); return; }
+ try {
+ const img = await readImageFile(file);
+ const bits = extractBitsFromImageElement(img);
+ const cipher = extractCipherFromBits(bits);
+ cipherOut.value = cipher;
+ plainOut.value = cipher ? railFenceDecrypt(cipher, rails) : '[!] No cipher found.';
+ } catch (e) { alert('Error decrypting image.'); }
+ };
+ </script>
+ </body>
+ </html>
